@@ -28,7 +28,7 @@
     "react-hook-form": "^7.53.0",
     "react-router-dom": "^6.27.0",
     "recharts": "^2.13.0",
-    "zod": "^3.23.8"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@eslint/js": "^9.13.0",
