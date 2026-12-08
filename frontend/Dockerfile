@@ -16,7 +16,7 @@ COPY . .
 RUN npm run build
 
 # ---------- Stage 2: runtime ----------
-FROM nginx:1.27-alpine AS runtime
+FROM nginx:1.31-alpine AS runtime
 
 # Port nginx listens on and the upstream for /api/ (overridable at runtime).
 ENV NGINX_PORT=80 \
