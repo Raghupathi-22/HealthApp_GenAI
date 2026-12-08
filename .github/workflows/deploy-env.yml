@@ -1,0 +1,94 @@
+name: Deploy environment (reusable)
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        description: dev | prod (GitHub environment + kustomize overlay)
+        required: true
+        type: string
+      image_tag:
+        description: Immutable image tag (git SHA) already pushed to ECR
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  deploy:
+    name: kubectl apply -k overlays/${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    environment:
+      name: ${{ inputs.environment }}
+      url: https://${{ vars.APP_HOST }}
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION || 'us-east-1' }}
+      IMAGE_TAG: ${{ inputs.image_tag }}
+      NAMESPACE: healthai
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-session-name: gha-deploy-${{ inputs.environment }}
+
+      - name: Install kustomize
+        run: |
+          curl -sSL "https://raw.githubusercontent.com/kubernetes-sigs/kustomize/master/hack/install_kustomize.sh" | bash -s -- 5.4.3
+          sudo mv kustomize /usr/local/bin/
+
+      - name: Update kubeconfig
+        run: aws eks update-kubeconfig --region "$AWS_REGION" --name "${{ vars.EKS_CLUSTER_NAME }}"
+
+      - name: Render overlay (placeholders + image tags)
+        env:
+          ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID }}
+          ECR_REGISTRY: ${{ vars.AWS_ACCOUNT_ID }}.dkr.ecr.${{ vars.AWS_REGION || 'us-east-1' }}.amazonaws.com
+          APP_HOST: ${{ vars.APP_HOST }}
+          ACM_CERT_ARN: ${{ vars.ACM_CERT_ARN }}
+          RDS_ENDPOINT: ${{ vars.RDS_ENDPOINT }}
+          RDS_MASTER_SECRET_ARN: ${{ vars.RDS_MASTER_SECRET_ARN }}
+          REPORTS_BUCKET: ${{ vars.REPORTS_BUCKET }}
+        run: |
+          bash scripts/render-k8s.sh "${{ inputs.environment }}" deploy/k8s
+          kustomize build "deploy/k8s/overlays/${{ inputs.environment }}" > rendered.yaml
+          grep -n "image:" rendered.yaml
+
+      - name: Server-side dry run
+        run: kubectl apply -k "deploy/k8s/overlays/${{ inputs.environment }}" --dry-run=server
+
+      - name: Apply manifests
+        run: kubectl apply -k "deploy/k8s/overlays/${{ inputs.environment }}"
+
+      - name: Wait for rollouts
+        run: |
+          for d in backend-ai backend-java frontend; do
+            kubectl -n "$NAMESPACE" rollout status "deployment/$d" --timeout=10m
+          done
+
+      - name: Rollback on failure
+        if: failure()
+        run: |
+          for d in backend-ai backend-java frontend; do
+            kubectl -n "$NAMESPACE" rollout undo "deployment/$d" || true
+          done
+
+      - name: In-cluster smoke test
+        # Labelled as frontend so the NetworkPolicies allow it to reach backend-java:8080
+        run: |
+          kubectl -n "$NAMESPACE" run smoke-${{ github.run_id }} --rm -i --restart=Never \
+            --image=curlimages/curl:8.10.1 --labels=app=frontend -- \
+            sh -c 'curl -fsS --retry 5 --retry-delay 5 --retry-all-errors http://backend-java:8080/actuator/health && echo OK'
+
+      - name: Upload rendered manifests
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rendered-${{ inputs.environment }}
+          path: rendered.yaml
+          if-no-files-found: ignore

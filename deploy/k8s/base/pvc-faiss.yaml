@@ -1,0 +1,17 @@
+# Persistent FAISS vector index for backend-ai.
+# NOTE: EBS (gp3) is ReadWriteOnce, so all backend-ai replicas are co-located on one node
+# (see podAffinity in backend-ai.yaml). For true multi-node scale-out, switch to an EFS
+# StorageClass (ReadWriteMany) or rely on S3 index snapshots per replica.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: faiss-index
+  labels:
+    app: backend-ai
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: gp3
+  resources:
+    requests:
+      storage: 10Gi

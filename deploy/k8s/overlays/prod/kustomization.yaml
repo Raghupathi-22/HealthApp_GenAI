@@ -1,0 +1,134 @@
+# PROD overlay: HA replicas, Amazon RDS (no in-cluster DB), Bedrock AI provider, S3 storage,
+# secrets synced from AWS Secrets Manager via External Secrets Operator.
+# Replace ACCOUNT_ID / RDS endpoint / certificate placeholders with Terraform outputs
+# (scripts/deploy-aws.sh does this automatically).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: healthai
+
+resources:
+  - ../../base
+
+components:
+  - ../../base/external-secrets
+
+labels:
+  - pairs:
+      environment: prod
+    includeSelectors: false
+
+configMapGenerator:
+  - name: healthai-config
+    behavior: merge
+    literals:
+      - DB_URL=jdbc:postgresql://RDS_ENDPOINT:5432/healthai?sslmode=require
+      - SPRING_PROFILES_ACTIVE=docker,aws
+      # Schema migrations only: demo users/data in db/sample-data must never reach prod.
+      - FLYWAY_LOCATIONS=classpath:db/migration
+      - AI_PROVIDER=bedrock
+      - STORAGE_TYPE=s3
+      - S3_BUCKET=healthai-prod-reports-ACCOUNT_ID
+      - CORS_ALLOWED_ORIGINS=https://healthai.example.com
+      - LOG_LEVEL=INFO
+
+images:
+  - name: healthai-frontend
+    newName: ACCOUNT_ID.dkr.ecr.us-east-1.amazonaws.com/healthai/frontend
+    newTag: prod
+  - name: healthai-backend-java
+    newName: ACCOUNT_ID.dkr.ecr.us-east-1.amazonaws.com/healthai/backend-java
+    newTag: prod
+  - name: healthai-backend-ai
+    newName: ACCOUNT_ID.dkr.ecr.us-east-1.amazonaws.com/healthai/backend-ai
+    newTag: prod
+
+replicas:
+  - name: frontend
+    count: 3
+  - name: backend-java
+    count: 3
+  - name: backend-ai
+    count: 2
+
+patches:
+  - path: patch-resources-backend-java.yaml
+  - path: patch-resources-backend-ai.yaml
+  - path: patch-resources-frontend.yaml
+  - target:
+      kind: HorizontalPodAutoscaler
+      name: backend-java
+    patch: |-
+      - op: replace
+        path: /spec/minReplicas
+        value: 3
+      - op: replace
+        path: /spec/maxReplicas
+        value: 12
+  - target:
+      kind: HorizontalPodAutoscaler
+      name: backend-ai
+    patch: |-
+      - op: replace
+        path: /spec/minReplicas
+        value: 2
+      - op: replace
+        path: /spec/maxReplicas
+        value: 4
+  - target:
+      kind: PodDisruptionBudget
+      name: backend-java
+    patch: |-
+      - op: replace
+        path: /spec/minAvailable
+        value: 2
+  - target:
+      kind: Ingress
+      name: healthai
+    patch: |-
+      - op: replace
+        path: /spec/rules/0/host
+        value: healthai.example.com
+      - op: replace
+        path: /metadata/annotations/alb.ingress.kubernetes.io~1certificate-arn
+        value: arn:aws:acm:us-east-1:ACCOUNT_ID:certificate/CERT_ID
+      # Recommended: attach an AWS WAFv2 web ACL (managed rule sets) by adding
+      # alb.ingress.kubernetes.io/wafv2-acl-arn once the ACL exists.
+  - target:
+      kind: ServiceAccount
+      name: backend-ai
+    patch: |-
+      - op: replace
+        path: /metadata/annotations/eks.amazonaws.com~1role-arn
+        value: arn:aws:iam::ACCOUNT_ID:role/healthai-prod-backend-ai
+  - target:
+      kind: ServiceAccount
+      name: backend-java
+    patch: |-
+      - op: replace
+        path: /metadata/annotations/eks.amazonaws.com~1role-arn
+        value: arn:aws:iam::ACCOUNT_ID:role/healthai-prod-backend-java
+  - target:
+      kind: ServiceAccount
+      name: external-secrets
+    patch: |-
+      - op: replace
+        path: /metadata/annotations/eks.amazonaws.com~1role-arn
+        value: arn:aws:iam::ACCOUNT_ID:role/healthai-prod-external-secrets
+  - target:
+      kind: ExternalSecret
+      name: healthai-secrets
+    patch: |-
+      - op: replace
+        path: /spec/data/2/remoteRef/key
+        value: healthai/prod/jwt-secret
+      - op: replace
+        path: /spec/data/3/remoteRef/key
+        value: healthai/prod/internal-api-key
+  - target:
+      kind: PersistentVolumeClaim
+      name: faiss-index
+    patch: |-
+      - op: replace
+        path: /spec/resources/requests/storage
+        value: 50Gi

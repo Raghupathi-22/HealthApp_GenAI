@@ -1,0 +1,158 @@
+# HealthAI Platform - local development stack
+# Usage:
+#   cp .env.example .env
+#   docker compose up -d --build
+#   docker compose --profile tools up -d        # also starts pgAdmin
+# Bedrock mode: cp docker-compose.override.example.yml docker-compose.override.yml
+
+name: healthai
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: healthai-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-healthai}
+      POSTGRES_USER: ${POSTGRES_USER:-healthai}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-healthai}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    networks: [healthai]
+    logging: *default-logging
+
+  backend-ai:
+    build:
+      context: ./backend-ai
+      dockerfile: Dockerfile
+    image: healthai/backend-ai:local
+    container_name: healthai-backend-ai
+    restart: unless-stopped
+    environment:
+      AI_PROVIDER: ${AI_PROVIDER:-mock}
+      AWS_REGION: ${AWS_REGION:-us-east-1}
+      # Optional AWS credentials passthrough (only needed when AI_PROVIDER=bedrock)
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+      AWS_SESSION_TOKEN: ${AWS_SESSION_TOKEN:-}
+      BEDROCK_CHAT_MODEL_ID: ${BEDROCK_CHAT_MODEL_ID:-anthropic.claude-3-sonnet-20240229-v1:0}
+      BEDROCK_EMBED_MODEL_ID: ${BEDROCK_EMBED_MODEL_ID:-amazon.titan-embed-text-v2:0}
+      FAISS_INDEX_DIR: /data/faiss
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY:-dev-internal-key}
+      JWT_SECRET: ${JWT_SECRET:-ZGV2LWp3dC1zZWNyZXQtY2hhbmdlLW1lLWRldi1qd3Qtc2VjcmV0LWNoYW5nZS1tZQ==}
+      CHUNK_SIZE: ${CHUNK_SIZE:-1000}
+      CHUNK_OVERLAP: ${CHUNK_OVERLAP:-150}
+      RAG_TOP_K: ${RAG_TOP_K:-4}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      S3_BUCKET: ${S3_BUCKET:-}
+    ports:
+      - "${AI_PORT:-8000}:8000"
+    volumes:
+      - faiss-data:/data/faiss
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/health', timeout=3).status == 200 else 1)\""]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    networks: [healthai]
+    logging: *default-logging
+
+  backend-java:
+    build:
+      context: ./backend-java
+      dockerfile: Dockerfile
+    image: healthai/backend-java:local
+    container_name: healthai-backend-java
+    restart: unless-stopped
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-healthai}
+      DB_USERNAME: ${POSTGRES_USER:-healthai}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-healthai}
+      JWT_SECRET: ${JWT_SECRET:-ZGV2LWp3dC1zZWNyZXQtY2hhbmdlLW1lLWRldi1qd3Qtc2VjcmV0LWNoYW5nZS1tZQ==}
+      JWT_ACCESS_TTL_MINUTES: ${JWT_ACCESS_TTL_MINUTES:-15}
+      JWT_REFRESH_TTL_DAYS: ${JWT_REFRESH_TTL_DAYS:-7}
+      AI_SERVICE_URL: http://backend-ai:8000
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY:-dev-internal-key}
+      STORAGE_TYPE: ${STORAGE_TYPE:-local}
+      STORAGE_LOCAL_DIR: /tmp/healthai-uploads
+      S3_BUCKET: ${S3_BUCKET:-}
+      AWS_REGION: ${AWS_REGION:-us-east-1}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:3000,http://localhost:5173}
+      JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--XX:MaxRAMPercentage=75}
+    ports:
+      - "${API_PORT:-8080}:8080"
+    volumes:
+      - uploads-data:/tmp/healthai-uploads
+    depends_on:
+      postgres:
+        condition: service_healthy
+      backend-ai:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health >/dev/null 2>&1 || curl -fsS http://localhost:8080/actuator/health >/dev/null 2>&1 || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+    networks: [healthai]
+    logging: *default-logging
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-/api/v1}
+    image: healthai/frontend:local
+    container_name: healthai-frontend
+    restart: unless-stopped
+    ports:
+      - "${FRONTEND_PORT:-3000}:80"
+    depends_on:
+      - backend-java
+    networks: [healthai]
+    logging: *default-logging
+
+  pgadmin:
+    image: dpage/pgadmin4:8
+    container_name: healthai-pgadmin
+    profiles: ["tools"]
+    restart: unless-stopped
+    environment:
+      PGADMIN_DEFAULT_EMAIL: ${PGADMIN_EMAIL:-admin@healthai.com}
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_PASSWORD:-admin}
+      PGADMIN_CONFIG_SERVER_MODE: "False"
+    ports:
+      - "${PGADMIN_PORT:-5050}:80"
+    volumes:
+      - pgadmin-data:/var/lib/pgadmin
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [healthai]
+
+volumes:
+  postgres-data:
+  faiss-data:
+  uploads-data:
+  pgadmin-data:
+
+networks:
+  healthai:
+    driver: bridge

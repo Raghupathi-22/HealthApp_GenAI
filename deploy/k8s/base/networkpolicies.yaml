@@ -1,0 +1,147 @@
+# Zero-trust networking: deny everything, then allow only the required paths.
+#   Internet -> ALB -> frontend:8080 (pod port; Service port 80) and backend-java:8080 (ALB target-type ip, sources = VPC CIDR)
+#   frontend (nginx /api proxy) -> backend-java:8080
+#   backend-java -> backend-ai:8000, PostgreSQL:5432 (RDS in VPC), AWS APIs :443
+#   backend-ai  -> AWS APIs :443 (Bedrock, S3, STS)
+# VPC_CIDR placeholder 10.0.0.0/16 must match Terraform var.vpc_cidr (patched in overlays if different).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-all
+spec:
+  podSelector: {}
+  policyTypes: ["Ingress", "Egress"]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-dns-egress
+spec:
+  podSelector: {}
+  policyTypes: ["Egress"]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - { protocol: UDP, port: 53 }
+        - { protocol: TCP, port: 53 }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: frontend-ingress
+spec:
+  podSelector:
+    matchLabels:
+      app: frontend
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - ipBlock:
+            cidr: 10.0.0.0/16 # ALB nodes live in the VPC public subnets
+      ports:
+        - { protocol: TCP, port: 8080 }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: frontend-egress
+spec:
+  podSelector:
+    matchLabels:
+      app: frontend
+  policyTypes: ["Egress"]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app: backend-java
+      ports:
+        - { protocol: TCP, port: 8080 }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: backend-java-ingress
+spec:
+  podSelector:
+    matchLabels:
+      app: backend-java
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: frontend
+        - ipBlock:
+            cidr: 10.0.0.0/16 # ALB (/api path) + kubelet probes
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring # Prometheus scraping /actuator/prometheus
+      ports:
+        - { protocol: TCP, port: 8080 }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: backend-java-egress
+spec:
+  podSelector:
+    matchLabels:
+      app: backend-java
+  policyTypes: ["Egress"]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app: backend-ai
+      ports:
+        - { protocol: TCP, port: 8000 }
+    - to:
+        - ipBlock:
+            cidr: 10.0.0.0/16 # RDS PostgreSQL in private subnets
+      ports:
+        - { protocol: TCP, port: 5432 }
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0 # AWS APIs (S3, STS, Secrets Manager) via NAT / VPC endpoints
+      ports:
+        - { protocol: TCP, port: 443 }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: backend-ai-ingress
+spec:
+  podSelector:
+    matchLabels:
+      app: backend-ai
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: backend-java
+      ports:
+        - { protocol: TCP, port: 8000 }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: backend-ai-egress
+spec:
+  podSelector:
+    matchLabels:
+      app: backend-ai
+  policyTypes: ["Egress"]
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0 # Bedrock runtime, S3, STS over HTTPS
+      ports:
+        - { protocol: TCP, port: 443 }

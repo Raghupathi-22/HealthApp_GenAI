@@ -1,0 +1,130 @@
+name: CD
+
+# Build -> scan -> push images to ECR (tag = git SHA), then deploy dev, then prod (manual approval).
+# Manual approval for prod: Settings -> Environments -> "prod" -> Required reviewers.
+#
+# Repository/environment configuration (Settings -> Secrets and variables -> Actions):
+#   vars.AWS_REGION                  e.g. us-east-1
+#   vars.AWS_ACCOUNT_ID              account that owns ECR
+#   vars.AWS_ECR_ROLE_ARN            terraform output github_actions_role_arn (ECR-owning stack)
+#   environment vars (dev / prod):   AWS_ROLE_ARN, EKS_CLUSTER_NAME, APP_HOST, ACM_CERT_ARN,
+#                                    RDS_ENDPOINT, RDS_MASTER_SECRET_ARN, REPORTS_BUCKET
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+concurrency:
+  group: cd-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write # OIDC -> AWS STS
+  security-events: write # upload Trivy SARIF
+
+env:
+  AWS_REGION: ${{ vars.AWS_REGION || 'us-east-1' }}
+  IMAGE_TAG: ${{ github.sha }}
+
+jobs:
+  build-push:
+    name: Build, scan & push (${{ matrix.service }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: true
+      matrix:
+        service: [frontend, backend-java, backend-ai]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ECR_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-session-name: gha-build-${{ matrix.service }}
+
+      - name: Login to Amazon ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Check if image tag already exists (immutable tags)
+        id: exists
+        run: |
+          if aws ecr describe-images --repository-name "healthai/${{ matrix.service }}" \
+               --image-ids imageTag="${IMAGE_TAG}" >/dev/null 2>&1; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: docker/setup-buildx-action@v3
+        if: steps.exists.outputs.skip == 'false'
+
+      - name: Build image (load locally for scanning)
+        if: steps.exists.outputs.skip == 'false'
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.service }}
+          load: true
+          push: false
+          tags: ${{ steps.ecr.outputs.registry }}/healthai/${{ matrix.service }}:${{ env.IMAGE_TAG }}
+          labels: |
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service }}
+
+      - name: Trivy vulnerability scan (SARIF)
+        if: steps.exists.outputs.skip == 'false'
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: ${{ steps.ecr.outputs.registry }}/healthai/${{ matrix.service }}:${{ env.IMAGE_TAG }}
+          format: sarif
+          output: trivy-${{ matrix.service }}.sarif
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+
+      - name: Upload Trivy results to GitHub Security
+        if: steps.exists.outputs.skip == 'false' && always()
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: trivy-${{ matrix.service }}.sarif
+          category: trivy-${{ matrix.service }}
+
+      - name: Trivy gate (fail on fixable CRITICAL)
+        if: steps.exists.outputs.skip == 'false'
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: ${{ steps.ecr.outputs.registry }}/healthai/${{ matrix.service }}:${{ env.IMAGE_TAG }}
+          format: table
+          exit-code: "1"
+          severity: CRITICAL
+          ignore-unfixed: true
+
+      - name: Push image
+        if: steps.exists.outputs.skip == 'false'
+        run: docker push "${{ steps.ecr.outputs.registry }}/healthai/${{ matrix.service }}:${IMAGE_TAG}"
+
+  deploy-dev:
+    name: Deploy to dev
+    needs: build-push
+    uses: ./.github/workflows/deploy-env.yml
+    with:
+      environment: dev
+      image_tag: ${{ github.sha }}
+    secrets: inherit
+
+  deploy-prod:
+    name: Deploy to prod
+    needs: deploy-dev
+    # Only release tags (or manual runs) are promoted to prod; the "prod" environment adds manual approval.
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/deploy-env.yml
+    with:
+      environment: prod
+      image_tag: ${{ github.sha }}
+    secrets: inherit

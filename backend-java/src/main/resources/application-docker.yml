@@ -1,0 +1,14 @@
+# Profile used by docker-compose (service names from the integration contract).
+spring:
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://postgres:5432/healthai}
+
+app:
+  ai:
+    service-url: ${AI_SERVICE_URL:http://backend-ai:8000}
+  storage:
+    local-dir: ${STORAGE_LOCAL_DIR:/data/uploads}
+
+logging:
+  level:
+    com.healthai: ${LOG_LEVEL:INFO}

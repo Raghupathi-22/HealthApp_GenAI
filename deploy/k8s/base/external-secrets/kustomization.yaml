@@ -1,0 +1,19 @@
+# Kustomize Component: replaces the placeholder Secret with an ExternalSecret that syncs
+# from AWS Secrets Manager (requires the External Secrets Operator: https://external-secrets.io).
+# Used by overlays/prod (and any env backed by AWS):  components: [../../base/external-secrets]
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+
+resources:
+  - serviceaccount.yaml
+  - secretstore.yaml
+  - externalsecret.yaml
+
+patches:
+  # Drop the placeholder template Secret; ESO owns "healthai-secrets" instead.
+  - patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: Secret
+      metadata:
+        name: healthai-secrets

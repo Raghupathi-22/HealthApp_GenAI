@@ -1,0 +1,10 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: healthai
+  labels:
+    name: healthai
+    # App pods are written to satisfy "restricted"; enforce stays "baseline" so the optional dev postgres StatefulSet can run.
+    pod-security.kubernetes.io/enforce: baseline
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/audit: restricted

@@ -1,0 +1,122 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend-ai
+  labels:
+    app: backend-ai
+    app.kubernetes.io/name: backend-ai
+    app.kubernetes.io/component: ai
+spec:
+  replicas: 1
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels:
+      app: backend-ai
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels:
+        app: backend-ai
+        app.kubernetes.io/name: backend-ai
+    spec:
+      serviceAccountName: backend-ai
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      affinity:
+        # The FAISS PVC is ReadWriteOnce (EBS) -> keep replicas on the same node.
+        # The first replica schedules freely (self-match rule); others follow it.
+        podAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - topologyKey: kubernetes.io/hostname
+              labelSelector:
+                matchLabels:
+                  app: backend-ai
+      containers:
+        - name: backend-ai
+          image: healthai-backend-ai
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8000
+          envFrom:
+            - configMapRef:
+                name: healthai-config
+          env:
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef: { name: healthai-secrets, key: JWT_SECRET }
+            - name: INTERNAL_API_KEY
+              valueFrom:
+                secretKeyRef: { name: healthai-secrets, key: INTERNAL_API_KEY }
+            - name: HOME
+              value: /tmp
+          resources:
+            requests:
+              cpu: 250m
+              memory: 768Mi
+            limits:
+              cpu: "1500m"
+              memory: 2Gi
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 5
+            failureThreshold: 30 # FAISS index load / model clients init
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: faiss
+              mountPath: /data/faiss
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: faiss
+          persistentVolumeClaim:
+            claimName: faiss-index
+        - name: tmp
+          emptyDir:
+            sizeLimit: 1Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend-ai
+  labels:
+    app: backend-ai
+spec:
+  type: ClusterIP
+  selector:
+    app: backend-ai
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http

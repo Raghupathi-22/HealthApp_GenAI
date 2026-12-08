@@ -1,0 +1,29 @@
+# Copy to docker-compose.override.yml to run the AI service against real AWS Bedrock.
+#   cp docker-compose.override.example.yml docker-compose.override.yml
+#   docker compose up -d --build
+#
+# Credentials: either set AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY / AWS_SESSION_TOKEN in .env,
+# or mount your local AWS profile (below) and set AWS_PROFILE.
+# Make sure model access for Claude 3 Sonnet and Titan Embeddings v2 is enabled in the Bedrock console.
+
+services:
+  backend-ai:
+    environment:
+      AI_PROVIDER: bedrock
+      AWS_REGION: ${AWS_REGION:-us-east-1}
+      AWS_PROFILE: ${AWS_PROFILE:-default}
+      BEDROCK_CHAT_MODEL_ID: ${BEDROCK_CHAT_MODEL_ID:-anthropic.claude-3-sonnet-20240229-v1:0}
+      BEDROCK_EMBED_MODEL_ID: ${BEDROCK_EMBED_MODEL_ID:-amazon.titan-embed-text-v2:0}
+      S3_BUCKET: ${S3_BUCKET:-}
+    volumes:
+      # Read-only mount of local AWS config/credentials (Linux/macOS: ~/.aws ; Windows: %USERPROFILE%\.aws)
+      - ${HOME:-~}/.aws:/home/app/.aws:ro
+
+  backend-java:
+    environment:
+      # Optional: store uploaded reports in S3 instead of the local volume
+      STORAGE_TYPE: ${STORAGE_TYPE:-local}
+      S3_BUCKET: ${S3_BUCKET:-}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+      AWS_SESSION_TOKEN: ${AWS_SESSION_TOKEN:-}

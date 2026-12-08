@@ -1,0 +1,62 @@
+# HealthAI Platform - Kubernetes base (environment-agnostic)
+# Render:  kubectl kustomize deploy/k8s/overlays/dev
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: healthai
+
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: healthai-platform
+      app.kubernetes.io/managed-by: kustomize
+    includeSelectors: false
+
+resources:
+  - namespace.yaml
+  - storageclass.yaml
+  - serviceaccounts.yaml
+  - secret.yaml
+  - pvc-faiss.yaml
+  - backend-ai.yaml
+  - backend-java.yaml
+  - frontend.yaml
+  - hpa.yaml
+  - pdb.yaml
+  - networkpolicies.yaml
+  - ingress.yaml
+
+# Non-secret configuration. Hash suffix triggers a rolling restart when values change.
+configMapGenerator:
+  - name: healthai-config
+    literals:
+      - AWS_REGION=us-east-1
+      # Java
+      - DB_URL=jdbc:postgresql://postgres:5432/healthai
+      - JWT_ACCESS_TTL_MINUTES=15
+      - JWT_REFRESH_TTL_DAYS=7
+      - AI_SERVICE_URL=http://backend-ai:8000
+      - STORAGE_TYPE=local
+      - STORAGE_LOCAL_DIR=/tmp/healthai-uploads
+      - S3_BUCKET=
+      - CORS_ALLOWED_ORIGINS=http://localhost:3000
+      - SPRING_PROFILES_ACTIVE=docker
+      - JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=75 -XX:+ExitOnOutOfMemoryError
+      # Python AI
+      - AI_PROVIDER=mock
+      - BEDROCK_CHAT_MODEL_ID=anthropic.claude-3-sonnet-20240229-v1:0
+      - BEDROCK_EMBED_MODEL_ID=amazon.titan-embed-text-v2:0
+      - FAISS_INDEX_DIR=/data/faiss
+      - CHUNK_SIZE=1000
+      - CHUNK_OVERLAP=150
+      - RAG_TOP_K=4
+      - LOG_LEVEL=INFO
+      - PYTHONDONTWRITEBYTECODE=1
+
+# Overlays replace these logical names with ECR repositories + tags.
+images:
+  - name: healthai-frontend
+    newTag: latest
+  - name: healthai-backend-java
+    newTag: latest
+  - name: healthai-backend-ai
+    newTag: latest

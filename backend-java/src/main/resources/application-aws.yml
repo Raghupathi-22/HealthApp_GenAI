@@ -1,0 +1,26 @@
+# Profile for AWS (EKS + RDS + S3).
+#
+# Secrets (DB_PASSWORD, JWT_SECRET, INTERNAL_API_KEY, DB_URL) are injected as environment variables from
+# AWS Secrets Manager via the External Secrets Operator (see deploy/k8s), so no extra dependency is needed.
+#
+# Alternative (direct Spring Cloud AWS import): add io.awspring.cloud:spring-cloud-aws-starter-secrets-manager
+# to the pom and set the environment variable
+#   SPRING_CONFIG_IMPORT=optional:aws-secretsmanager:healthai/backend
+# The "optional:" prefix guarantees startup does not fail if the secret is unavailable. Nothing is imported
+# by default, so this profile never breaks when the dependency is absent.
+spring:
+  flyway:
+    # Never load demo users/data (db/sample-data) in AWS environments.
+    locations: ${FLYWAY_LOCATIONS:classpath:db/migration}
+  datasource:
+    hikari:
+      maximum-pool-size: ${DB_POOL_SIZE:20}
+
+app:
+  storage:
+    type: ${STORAGE_TYPE:s3}
+    s3-bucket: ${S3_BUCKET:}
+    aws-region: ${AWS_REGION:us-east-1}
+
+server:
+  forward-headers-strategy: native

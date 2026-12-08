@@ -1,0 +1,45 @@
+version: 2
+updates:
+  - package-ecosystem: maven
+    directory: /backend-java
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 10
+    groups:
+      spring:
+        patterns: ["org.springframework*"]
+
+  - package-ecosystem: pip
+    directory: /backend-ai
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 10
+    groups:
+      langchain:
+        patterns: ["langchain*", "langgraph*"]
+
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 10
+    groups:
+      mui:
+        patterns: ["@mui/*", "@emotion/*"]
+      testing:
+        patterns: ["vitest", "@testing-library/*"]
+
+  - package-ecosystem: docker
+    directories: ["/frontend", "/backend-java", "/backend-ai"]
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: terraform
+    directories: ["/deploy/terraform", "/deploy/terraform/modules/*"]
+    schedule:
+      interval: weekly

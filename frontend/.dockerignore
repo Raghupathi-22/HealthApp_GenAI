@@ -1,0 +1,15 @@
+node_modules
+dist
+coverage
+.env
+.env.*
+!.env.example
+npm-debug.log*
+.vscode
+.idea
+.git
+Dockerfile
+.dockerignore
+README.md
+**/*.test.js
+**/*.test.jsx

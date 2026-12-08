@@ -1,0 +1,108 @@
+# DEV overlay: small footprint, in-cluster PostgreSQL (StatefulSet), mock AI provider,
+# placeholder secrets (dev only). Deploy: kubectl apply -k deploy/k8s/overlays/dev
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: healthai
+
+resources:
+  - ../../base
+  - postgres.yaml
+
+labels:
+  - pairs:
+      environment: dev
+    includeSelectors: false
+
+configMapGenerator:
+  - name: healthai-config
+    behavior: merge
+    literals:
+      - DB_URL=jdbc:postgresql://postgres:5432/healthai
+      - AI_PROVIDER=mock
+      - STORAGE_TYPE=local
+      - CORS_ALLOWED_ORIGINS=https://dev.healthai.example.com
+      - LOG_LEVEL=DEBUG
+
+# CD pipeline updates newTag via: kustomize edit set image healthai-backend-java=<ecr>/healthai/backend-java:<sha>
+images:
+  - name: healthai-frontend
+    newName: ACCOUNT_ID.dkr.ecr.us-east-1.amazonaws.com/healthai/frontend
+    newTag: dev
+  - name: healthai-backend-java
+    newName: ACCOUNT_ID.dkr.ecr.us-east-1.amazonaws.com/healthai/backend-java
+    newTag: dev
+  - name: healthai-backend-ai
+    newName: ACCOUNT_ID.dkr.ecr.us-east-1.amazonaws.com/healthai/backend-ai
+    newTag: dev
+
+replicas:
+  - name: frontend
+    count: 1
+  - name: backend-java
+    count: 1
+  - name: backend-ai
+    count: 1
+
+patches:
+  - path: patch-secrets.yaml
+  - path: patch-resources-backend-java.yaml
+  - path: patch-resources-backend-ai.yaml
+  - path: patch-resources-frontend.yaml
+  - target:
+      kind: HorizontalPodAutoscaler
+      name: backend-java
+    patch: |-
+      - op: replace
+        path: /spec/minReplicas
+        value: 1
+      - op: replace
+        path: /spec/maxReplicas
+        value: 2
+  - target:
+      kind: HorizontalPodAutoscaler
+      name: backend-ai
+    patch: |-
+      - op: replace
+        path: /spec/maxReplicas
+        value: 2
+  - target:
+      kind: PodDisruptionBudget
+      name: "(backend-java|frontend)"
+    patch: |-
+      - op: remove
+        path: /spec/minAvailable
+      - op: add
+        path: /spec/maxUnavailable
+        value: 1
+  - target:
+      kind: Ingress
+      name: healthai
+    patch: |-
+      - op: replace
+        path: /spec/rules/0/host
+        value: dev.healthai.example.com
+      - op: replace
+        path: /metadata/annotations/alb.ingress.kubernetes.io~1group.name
+        value: healthai-dev
+  - target:
+      kind: ServiceAccount
+      name: backend-ai
+    patch: |-
+      - op: replace
+        path: /metadata/annotations/eks.amazonaws.com~1role-arn
+        value: arn:aws:iam::ACCOUNT_ID:role/healthai-dev-backend-ai
+  - target:
+      kind: ServiceAccount
+      name: backend-java
+    patch: |-
+      - op: replace
+        path: /metadata/annotations/eks.amazonaws.com~1role-arn
+        value: arn:aws:iam::ACCOUNT_ID:role/healthai-dev-backend-java
+  - target:
+      kind: PersistentVolumeClaim
+      name: faiss-index
+    patch: |-
+      - op: replace
+        path: /spec/resources/requests/storage
+        value: 5Gi

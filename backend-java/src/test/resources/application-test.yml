@@ -1,0 +1,30 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:healthai;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1;NON_KEYWORDS=VALUE
+    username: sa
+    password:
+    driver-class-name: org.h2.Driver
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+  flyway:
+    enabled: false
+
+app:
+  jwt:
+    secret: dGVzdC1zZWNyZXQta2V5LWZvci11bml0LXRlc3RzLW11c3QtYmUtbG9uZy1lbm91Z2gtMjU2Yml0cw==
+    access-ttl-minutes: 15
+    refresh-ttl-days: 7
+  ai:
+    service-url: http://localhost:59999
+    connect-timeout: 1s
+    read-timeout: 2s
+  storage:
+    type: local
+    local-dir: ${java.io.tmpdir}/healthai-test-uploads
+  cors:
+    allowed-origins: http://localhost:3000
+
+logging:
+  level:
+    com.healthai: DEBUG
