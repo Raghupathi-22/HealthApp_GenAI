@@ -2,7 +2,7 @@
 # Stage 1 builds static assets with Vite; stage 2 serves them with nginx (non-root friendly).
 
 # ---------- Stage 1: build ----------
-FROM node:20-alpine AS build
+FROM node:26-alpine AS build
 WORKDIR /app
 
 # API base URL is baked into the bundle at build time. A relative path lets nginx proxy /api/.
