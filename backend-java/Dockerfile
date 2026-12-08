@@ -4,7 +4,7 @@
 # Stage 1: build with Maven, Stage 2: extract Spring Boot layers, Stage 3: slim JRE runtime
 # ---------------------------------------------------------------------------
 
-FROM maven:3.9-eclipse-temurin-21 AS build
+FROM maven:3.10.0-eclipse-temurin-27 AS build
 WORKDIR /workspace
 # Resolve dependencies first so they are cached independently of source changes
 COPY pom.xml .
