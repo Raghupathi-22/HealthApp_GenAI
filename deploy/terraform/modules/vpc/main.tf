@@ -1,7 +1,7 @@
 # VPC with public (ALB), private (EKS nodes/pods) and isolated database (RDS) subnets.
 module "vpc" {
   source  = "terraform-aws-modules/vpc/aws"
-  version = "~> 5.16"
+  version = "~> 6.9"
 
   name = var.name
   cidr = var.cidr
