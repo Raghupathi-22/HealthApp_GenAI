@@ -13,12 +13,12 @@ COPY src ./src
 RUN --mount=type=cache,target=/root/.m2 mvn -B -q package -DskipTests \
     && cp target/healthai-backend.jar /workspace/application.jar
 
-FROM eclipse-temurin:21-jre-alpine AS layers
+FROM eclipse-temurin:25-jre-alpine AS layers
 WORKDIR /layers
 COPY --from=build /workspace/application.jar application.jar
 RUN java -Djarmode=tools -jar application.jar extract --layers --launcher --destination extracted
 
-FROM eclipse-temurin:21-jre-alpine
+FROM eclipse-temurin:25-jre-alpine
 LABEL org.opencontainers.image.title="healthai-backend-java" \
       org.opencontainers.image.description="HealthAI Platform core REST API" \
       org.opencontainers.image.vendor="HealthAI"
