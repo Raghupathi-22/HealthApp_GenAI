@@ -108,7 +108,7 @@ module "eks" {
 # ---- IRSA roles for cluster add-ons / controllers ----
 module "ebs_csi_irsa" {
   source  = "terraform-aws-modules/iam/aws//modules/iam-role-for-service-accounts-eks"
-  version = "~> 5.48"
+  version = "~> 6.12"
 
   role_name             = "${var.cluster_name}-ebs-csi"
   attach_ebs_csi_policy = true
@@ -124,7 +124,7 @@ module "ebs_csi_irsa" {
 module "cloudwatch_irsa" {
   count   = var.enable_container_insights ? 1 : 0
   source  = "terraform-aws-modules/iam/aws//modules/iam-role-for-service-accounts-eks"
-  version = "~> 5.48"
+  version = "~> 6.12"
 
   role_name                              = "${var.cluster_name}-cloudwatch-observability"
   attach_cloudwatch_observability_policy = true
@@ -140,7 +140,7 @@ module "cloudwatch_irsa" {
 # Used by the AWS Load Balancer Controller Helm chart (installed by scripts/deploy-aws.sh)
 module "lb_controller_irsa" {
   source  = "terraform-aws-modules/iam/aws//modules/iam-role-for-service-accounts-eks"
-  version = "~> 5.48"
+  version = "~> 6.12"
 
   role_name                              = "${var.cluster_name}-aws-lb-controller"
   attach_load_balancer_controller_policy = true
