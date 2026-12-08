@@ -147,7 +147,7 @@ jobs:
         service: [frontend, backend-java, backend-ai]
     steps:
       - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@v4
       - uses: docker/build-push-action@v6
         with:
           context: ${{ matrix.service }}
