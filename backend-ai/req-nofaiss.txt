@@ -1,0 +1,16 @@
+# Runtime dependencies (tested with Python 3.12)
+fastapi==0.165.2
+uvicorn[standard]==0.55.0
+pydantic==2.14.4
+pydantic-settings==2.16.4
+python-multipart==0.0.34
+PyJWT==2.15.1
+boto3==1.44.19
+langchain==1.5.2
+langchain-core==1.9.1
+langchain-community==0.4.2
+langchain-aws==1.10.0
+langchain-text-splitters==1.2.0
+langgraph==1.2.25
+numpy==2.5.5
+pypdf==7.2.0

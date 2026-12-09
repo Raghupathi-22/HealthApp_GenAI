@@ -13,6 +13,8 @@ import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.context.request.RequestContextHolder;
@@ -40,6 +42,26 @@ public class AuditService {
     }
 
     public void log(UUID userId, AuditAction action, String entityType, Object entityId, Map<String, Object> details) {
+        HttpServletRequest request = currentRequest();
+        String ip = request != null ? clientIp(request) : null;
+        String rawUa = request != null ? request.getHeader("User-Agent") : null;
+        String ua = rawUa != null && rawUa.length() > 500 ? rawUa.substring(0, 500) : rawUa;
+        // Entries tied to a user may reference a row created in the caller's uncommitted transaction (FK),
+        // so defer them until that transaction commits.
+        if (userId != null && TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    write(userId, action, entityType, entityId, details, ip, ua);
+                }
+            });
+        } else {
+            write(userId, action, entityType, entityId, details, ip, ua);
+        }
+    }
+
+    private void write(UUID userId, AuditAction action, String entityType, Object entityId,
+                       Map<String, Object> details, String ip, String ua) {
         try {
             AuditLog entry = new AuditLog();
             entry.setUserId(userId);
@@ -47,12 +69,8 @@ public class AuditService {
             entry.setEntityType(entityType);
             entry.setEntityId(entityId != null ? entityId.toString() : null);
             entry.setDetails(details);
-            HttpServletRequest request = currentRequest();
-            if (request != null) {
-                entry.setIpAddress(clientIp(request));
-                String ua = request.getHeader("User-Agent");
-                entry.setUserAgent(ua != null && ua.length() > 500 ? ua.substring(0, 500) : ua);
-            }
+            entry.setIpAddress(ip);
+            entry.setUserAgent(ua);
             requiresNewTx.executeWithoutResult(status -> auditLogRepository.save(entry));
         } catch (RuntimeException ex) {
             log.warn("Failed to write audit log {} for user {}: {}", action, userId, ex.getMessage());

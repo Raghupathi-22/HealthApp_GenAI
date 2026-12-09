@@ -13,6 +13,7 @@ import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
 public class HealthAiApplication {
 
     public static void main(String[] args) {
+
         SpringApplication.run(HealthAiApplication.class, args);
     }
 }
