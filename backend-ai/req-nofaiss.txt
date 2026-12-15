@@ -13,4 +13,4 @@ langchain-aws==1.10.0
 langchain-text-splitters==1.2.0
 langgraph==1.2.25
 numpy==2.5.5
-pypdf==7.2.0
+pypdf==7.3.1
