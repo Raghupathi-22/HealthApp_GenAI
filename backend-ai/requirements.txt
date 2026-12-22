@@ -14,4 +14,4 @@ langchain-text-splitters==1.2.0
 langgraph==1.2.25
 faiss-cpu==1.16.1
 numpy==2.5.5
-pypdf==7.2.0
+pypdf==7.4.2
