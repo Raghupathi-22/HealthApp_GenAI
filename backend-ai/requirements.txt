@@ -5,7 +5,7 @@ pydantic==2.14.4
 pydantic-settings==2.16.4
 python-multipart==0.0.34
 PyJWT==2.15.1
-boto3==1.44.19
+boto3==1.45.5
 langchain==1.5.2
 langchain-core==1.9.1
 langchain-community==0.4.2
