@@ -3,7 +3,7 @@ fastapi==0.165.2
 uvicorn[standard]==0.55.0
 pydantic==2.14.4
 pydantic-settings==2.16.4
-python-multipart==0.0.34
+python-multipart==0.0.37
 PyJWT==2.15.1
 boto3==1.44.19
 langchain==1.5.2
